@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Tea Mountain Valley — Open World</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#10251b;font-family:Georgia,'Times New Roman',serif;color:#fff8e7}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hud{position:fixed;z-index:5;text-shadow:0 2px 8px #0009}
+#title{top:16px;left:18px}#title h1{margin:0;font-size:clamp(22px,4vw,42px);letter-spacing:.04em}#title p{margin:3px 0 0;font:14px system-ui;opacity:.9}
+#quest{top:16px;right:16px;width:min(320px,72vw);background:#10251bcc;border:1px solid #ffe9a866;border-radius:16px;padding:13px 15px;backdrop-filter:blur(8px)}
+#quest b{color:#ffe29a}#quest div{font:14px/1.45 system-ui;margin-top:4px}
+#stats{left:16px;bottom:16px;background:#10251bcc;border-radius:999px;padding:9px 14px;font:600 14px system-ui;border:1px solid #ffffff33}
+#toast{left:50%;bottom:82px;transform:translateX(-50%);background:#fff3cf;color:#26351f;padding:11px 18px;border-radius:999px;font:600 15px system-ui;opacity:0;transition:.25s;white-space:nowrap;max-width:92vw}
+#help{right:16px;bottom:16px;font:13px system-ui;background:#0008;padding:8px 11px;border-radius:12px}
+#stick{position:fixed;left:24px;bottom:76px;width:112px;height:112px;border:2px solid #fff7;border-radius:50%;z-index:6;display:none;background:#fff2}
+#nub{position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:#fffdf0dd}
+#act{position:fixed;right:28px;bottom:92px;width:76px;height:76px;border-radius:50%;border:2px solid #fff8;background:#e8a33dcc;color:#241806;font:700 15px system-ui;z-index:6;display:none}
+@media(pointer:coarse){#stick,#act{display:block}#help{display:none}}
+</style></head><body>
+<canvas id="game"></canvas>
+<div class="hud" id="title"><h1>🍵 Tea Mountain Valley</h1><p>An open world in one file — explore, gather, help, discover.</p></div>
+<div class="hud" id="quest"><b id="qname">Chapter 1 · Morning Leaves</b><div id="qtext">Gather 8 fresh tea leaves from glowing bushes.</div><div id="qprog"></div></div>
+<div class="hud" id="stats">🌿 0 &nbsp; 🪙 0 &nbsp; ⭐ Lv 1 &nbsp; ☀️ Morning</div>
+<div class="hud" id="toast"></div><div class="hud" id="help">WASD / arrows move · Shift run · E interact · M minimap</div>
+<div id="stick"><div id="nub"></div></div><button id="act">TALK /<br>PICK</button>
+<script>
+'use strict';
+const cv=document.getElementById('game'),ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
+// deterministic world generation
+let seed=20261224;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+const WORLD={w:4200,h:3000};
+const river=[];for(let y=-100;y<=WORLD.h+100;y+=90)river.push({x:2050+Math.sin(y/430)*330+Math.sin(y/137)*70,y});
+const trees=[],rocks=[],flowers=[],bushes=[],houses=[],animals=[],npcs=[],landmarks=[];
+const clearOfRiver=(x,y,d=150)=>river.every(p=>Math.hypot(p.x-x,p.y-y)>d);
+function scatter(n,arr,make){let guard=0;while(arr.length<n&&guard++<n*40){const x=80+rnd()*(WORLD.w-160),y=80+rnd()*(WORLD.h-160);if(clearOfRiver(x,y,120)&&Math.hypot(x-700,y-2100)>180)arr.push(make(x,y))}}
+scatter(520,trees,(x,y)=>({x,y,s:.7+rnd()*.9,hue:rnd(),pine:rnd()<.35}));
+scatter(110,rocks,(x,y)=>({x,y,s:.6+rnd()*1.3,r:rnd()*6.28}));
+scatter(650,flowers,(x,y)=>({x,y,c:['#ffd166','#ff8fab','#cdb4db','#fff3b0'][Math.floor(rnd()*4)]}));
+scatter(46,bushes,(x,y)=>({x,y,ready:true,t:0}));
+const village=[[620,2020,'Tea House'],[820,2180,'Bakery'],[560,2280,'Inn'],[980,1960,'Workshop'],[760,1880,'Shrine']];
+village.forEach(([x,y,name],i)=>houses.push({x,y,name,c:['#b55232','#8a5a33','#315c4d','#74553a','#7a3b2e'][i]}));
+[['Old Mei',700,2100,'🍵','The mountain wakes before we do. Fresh leaves, please!'],
+ ['Baker Bo',850,2110,'🥐','My oven is warm. Bring me mountain honey and I will bake for the village.'],
+ ['Fisher Fen',1740,1510,'🎣','The river bends like a ribbon here. Listen — it tells you where the fish are.'],
+ ['Cartographer Lin',3180,760,'🗺️','I have marked five wonders. Stand at each one and the valley will remember you.'],
+ ['Keeper Tao',760,1820,'🏮','Light the shrine lanterns before dusk, traveler.']]
+ .forEach(([name,x,y,face,line])=>npcs.push({name,x,y,face,line,homeX:x,homeY:y,phase:rnd()*6}));
+[['Ancient Pine',360,420,'🌲'],['Mirror Lake',3420,2240,'🪞'],['Windmill Hill',1120,620,'🌾'],['Stone Arch',2920,1420,'⛩️'],['Summit Bell',3820,360,'🔔']]
+ .forEach(([name,x,y,icon])=>landmarks.push({name,x,y,icon,found:false}));
+for(let i=0;i<34;i++){const x=150+rnd()*3900,y=150+rnd()*2700;if(clearOfRiver(x,y,100))animals.push({x,y,vx:0,vy:0,t:rnd()*9,kind:rnd()<.55?'🐇':(rnd()<.5?'🦌':'🦊')})}
+const player={x:700,y:2140,vx:0,vy:0,dir:1,step:0};
+let leaves=0,coins=0,xp=0,chapter=1,honey=0,lanterns=0,showMap=true,timeOfDay=.28,last=performance.now(),toastTimer=0;
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')interact();if(e.key.toLowerCase()==='m')showMap=!showMap;if(['arrowup','arrowdown',' '].includes(e.key.toLowerCase()))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let joy={x:0,y:0};const stick=document.getElementById('stick'),nub=document.getElementById('nub');
+function joyMove(e){const r=stick.getBoundingClientRect(),cx=r.left+56,cy=r.top+56;let dx=e.clientX-cx,dy=e.clientY-cy;const m=Math.hypot(dx,dy);if(m>38){dx*=38/m;dy*=38/m}joy={x:dx/38,y:dy/38};nub.style.left=36+dx+'px';nub.style.top=36+dy+'px'}
+stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);joyMove(e)});stick.addEventListener('pointermove',e=>{if(e.buttons)joyMove(e)});
+const joyEnd=()=>{joy={x:0,y:0};nub.style.left='36px';nub.style.top='36px'};stick.addEventListener('pointerup',joyEnd);stick.addEventListener('pointercancel',joyEnd);
+document.getElementById('act').addEventListener('click',interact);
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.opacity=0,3400)}
+function quest(){const q=document.getElementById('qname'),t=document.getElementById('qtext'),p=document.getElementById('qprog');
+ if(chapter===1){q.textContent='Chapter 1 · Morning Leaves';t.textContent='Gather 8 fresh tea leaves from glowing bushes, then return to Old Mei.';p.textContent=`🌿 ${Math.min(leaves,8)} / 8`}
+ else if(chapter===2){q.textContent='Chapter 2 · Honey for the Village';t.textContent='Find 3 honey pots near flowering meadows (golden sparkles), then see Baker Bo.';p.textContent=`🍯 ${honey} / 3`}
+ else if(chapter===3){q.textContent='Chapter 3 · Five Wonders';t.textContent='Discover the five landmarks marked by faint stars on the minimap.';p.textContent=`⭐ ${landmarks.filter(l=>l.found).length} / 5`}
+ else{q.textContent='✨ Valley Keeper';t.textContent='You completed the valley story. Free-roam: gather, trade, revisit friends, watch day turn to night.';p.textContent='The valley is yours.'}}
+function gain(n){xp+=n;if(xp>=chapter*60)toast('⭐ Level up! The valley feels a little more like home.')}
+const honeySpots=[];scatter(14,honeySpots,(x,y)=>({x,y,taken:false}));
+const lanternSpots=[[700,1840],[820,1840],[700,1960],[820,1960],[760,1780]].map(([x,y])=>({x,y,lit:false}));
+function nearest(list,max){let best=null,bd=max;for(const o of list){const d=Math.hypot(o.x-player.x,o.y-player.y);if(d<bd){bd=d;best=o}}return best}
+function interact(){
+ const npc=nearest(npcs,95);
+ if(npc){
+   if(chapter===1&&npc.name==='Old Mei'&&leaves>=8){leaves-=8;coins+=30;chapter=2;gain(60);toast('Old Mei: “Perfect leaves.” +30 coins. Chapter 2 begins!');quest();return}
+   if(chapter===2&&npc.name==='Baker Bo'&&honey>=3){honey-=3;coins+=45;chapter=3;gain(70);toast('Baker Bo bakes for everyone! +45 coins. Find the Five Wonders.');quest();return}
+   toast(`${npc.face} ${npc.name}: ${npc.line}`);return}
+ const bush=nearest(bushes.filter(b=>b.ready),80);
+ if(bush){bush.ready=false;bush.t=18;leaves++;gain(6);toast(`🌿 Picked fresh tea leaves (${leaves})`);quest();return}
+ const pot=nearest(honeySpots.filter(h=>!h.taken),80);
+ if(pot){pot.taken=true;honey++;gain(12);toast(`🍯 Mountain honey! (${honey}/3)`);quest();return}
+ const lamp=nearest(lanternSpots.filter(l=>!l.lit),85);
+ if(lamp){lamp.lit=true;lanterns++;coins+=5;gain(10);toast(`🏮 Lantern lit (${lanterns}/5) +5 coins`);return}
+ toast('Nothing to do here — follow the glowing places.')}
+function update(dt){
+ timeOfDay=(timeOfDay+dt/240)%1;
+ let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x;
+ let dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y;
+ const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m}
+ const speed=(keys.shift?430:255);
+ player.vx+=((dx*speed)-player.vx)*Math.min(1,dt*9);
+ player.vy+=((dy*speed)-player.vy)*Math.min(1,dt*9);
+ player.x=Math.max(35,Math.min(WORLD.w-35,player.x+player.vx*dt));
+ player.y=Math.max(35,Math.min(WORLD.h-35,player.y+player.vy*dt));
+ if(Math.abs(player.vx)>12)player.dir=Math.sign(player.vx);
+ player.step+=Math.hypot(player.vx,player.vy)*dt*.055;
+ for(const b of bushes)if(!b.ready){b.t-=dt;if(b.t<=0)b.ready=true}
+ for(const n of npcs){n.phase+=dt*.7;n.x=n.homeX+Math.sin(n.phase)*34;n.y=n.homeY+Math.cos(n.phase*.8)*18}
+ for(const a of animals){a.t-=dt;const d=Math.hypot(a.x-player.x,a.y-player.y);
+   if(d<150){a.vx+=(a.x-player.x)/d*260*dt;a.vy+=(a.y-player.y)/d*260*dt}
+   else if(a.t<=0){a.t=2+Math.random()*3;const ang=Math.random()*6.28;a.vx=Math.cos(ang)*45;a.vy=Math.sin(ang)*45}
+   a.vx*=.985;a.vy*=.985;a.x=Math.max(40,Math.min(WORLD.w-40,a.x+a.vx*dt));a.y=Math.max(40,Math.min(WORLD.h-40,a.y+a.vy*dt))}
+ for(const l of landmarks)if(!l.found&&Math.hypot(l.x-player.x,l.y-player.y)<105){l.found=true;coins+=25;gain(35);toast(`${l.icon} Discovered ${l.name}! +25 coins`);
+   if(chapter===3&&landmarks.every(v=>v.found)){chapter=4;coins+=100;toast('✨ All Five Wonders found! You are Valley Keeper. +100 coins')}quest()}
+ const phase=timeOfDay<.22?'🌅 Dawn':timeOfDay<.48?'☀️ Morning':timeOfDay<.68?'🌤️ Afternoon':timeOfDay<.84?'🌇 Dusk':'🌙 Night';
+ document.getElementById('stats').textContent=`🌿 ${leaves}   🍯 ${honey}   🪙 ${coins}   ⭐ Lv ${1+Math.floor(xp/60)}   ${phase}`;
+}
+function ellipse(x,y,rx,ry,c){ctx.fillStyle=c;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,6.29);ctx.fill()}
+function draw(){
+ const camX=Math.max(0,Math.min(WORLD.w-W,player.x-W/2)),camY=Math.max(0,Math.min(WORLD.h-H,player.y-H/2));
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#79a95b');g.addColorStop(1,'#47783f');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.save();ctx.translate(-camX,-camY);
+ // meadow patches
+ for(let i=0;i<90;i++){const x=(i*977)%WORLD.w,y=(i*613)%WORLD.h;if(x>camX-300&&x<camX+W+300&&y>camY-200&&y<camY+H+200)ellipse(x,y,180+(i%5)*45,80+(i%3)*35,i%2?'#ffffff10':'#1d4d2414')}
+ // lake
+ ellipse(3420,2240,430,260,'#67b7c9');ellipse(3420,2240,385,225,'#8fd3dd');
+ // river
+ ctx.lineCap='round';ctx.lineJoin='round';
+ for(const [w,c] of [[118,'#4f9db8'],[92,'#72c2d4'],[34,'#bdeaf2']]){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();river.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke()}
+ // paths
+ ctx.strokeStyle='#c9a86a';ctx.lineWidth=34;ctx.beginPath();ctx.moveTo(700,2140);ctx.quadraticCurveTo(1500,1900,2050,1600);ctx.quadraticCurveTo(2700,1200,3820,420);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(700,2140);ctx.quadraticCurveTo(1800,2450,3420,2240);ctx.stroke();
+ const visible=o=>o.x>camX-120&&o.x<camX+W+120&&o.y>camY-140&&o.y<camY+H+140;
+ flowers.filter(visible).forEach(f=>{ctx.fillStyle=f.c;ctx.beginPath();ctx.arc(f.x,f.y,3.2,0,6.29);ctx.fill()});
+ honeySpots.filter(h=>!h.taken&&visible(h)).forEach((h,i)=>{const bob=Math.sin(performance.now()/350+i)*5;ctx.font='27px serif';ctx.fillText('🍯',h.x-13,h.y+bob);ctx.fillStyle='#ffe29a88';ctx.beginPath();ctx.arc(h.x,h.y-8+bob,24+Math.sin(performance.now()/220)*4,0,6.29);ctx.fill()});
+ bushes.filter(visible).forEach(b=>{ellipse(b.x,b.y+10,34,15,'#0003');ellipse(b.x,b.y,36,27,b.ready?'#2f7d3a':'#55704d');ellipse(b.x-15,b.y-10,20,16,'#46a34f');if(b.ready){ctx.fillStyle='#d9ffb0';for(let i=0;i<6;i++){ctx.beginPath();ctx.arc(b.x-20+i*8,b.y-12+((i*13)%18),3,0,6.29);ctx.fill()}}});
+ rocks.filter(visible).forEach(r=>{ctx.save();ctx.translate(r.x,r.y);ctx.rotate(r.r);ctx.fillStyle='#7d8580';ctx.beginPath();ctx.moveTo(-22*r.s,12*r.s);ctx.lineTo(-8*r.s,-18*r.s);ctx.lineTo(18*r.s,-12*r.s);ctx.lineTo(24*r.s,13*r.s);ctx.closePath();ctx.fill();ctx.restore()});
+ houses.forEach(h=>{ellipse(h.x,h.y+52,88,20,'#0003');ctx.fillStyle='#f2dfba';ctx.fillRect(h.x-62,h.y-18,124,72);ctx.fillStyle=h.c;ctx.beginPath();ctx.moveTo(h.x-76,h.y-16);ctx.lineTo(h.x,h.y-72);ctx.lineTo(h.x+76,h.y-16);ctx.closePath();ctx.fill();ctx.fillStyle='#5b3a24';ctx.fillRect(h.x-14,h.y+12,28,42);ctx.fillStyle='#ffe9a8';ctx.fillRect(h.x-46,h.y+8,22,22);ctx.fillRect(h.x+25,h.y+8,22,22);ctx.fillStyle='#fff8e7';ctx.font='600 15px system-ui';ctx.textAlign='center';ctx.fillText(h.name,h.x,h.y+76)});
+ lanternSpots.forEach(l=>{ctx.font='30px serif';ctx.textAlign='center';ctx.fillText(l.lit?'🏮':'🪔',l.x,l.y);if(l.lit){const rg=ctx.createRadialGradient(l.x,l.y,2,l.x,l.y,80);rg.addColorStop(0,'#ffd16666');rg.addColorStop(1,'#ffd16600');ctx.fillStyle=rg;ctx.beginPath();ctx.arc(l.x,l.y,80,0,6.29);ctx.fill()}});
+ landmarks.forEach(l=>{ctx.font='46px serif';ctx.textAlign='center';ctx.fillText(l.icon,l.x,l.y);ctx.fillStyle=l.found?'#ffe29a':'#ffffffcc';ctx.font='600 15px system-ui';ctx.fillText((l.found?'✓ ':'')+l.name,l.x,l.y+30)});
+ const drawables=[...trees.filter(visible).map(o=>({y:o.y,k:'tree',o})),...animals.filter(visible).map(o=>({y:o.y,k:'animal',o})),...npcs.map(o=>({y:o.y,k:'npc',o})),{y:player.y,k:'player',o:player}].sort((a,b)=>a.y-b.y);
+ for(const d of drawables){const o=d.o;
+  if(d.k==='tree'){ellipse(o.x,o.y+8,30*o.s,11*o.s,'#0003');ctx.fillStyle='#6b4326';ctx.fillRect(o.x-5*o.s,o.y-28*o.s,10*o.s,38*o.s);
+    if(o.pine){ctx.fillStyle='#1f5c3a';for(let i=0;i<3;i++){ctx.beginPath();ctx.moveTo(o.x-(38-i*8)*o.s,o.y-(18+i*28)*o.s);ctx.lineTo(o.x,o.y-(72+i*28)*o.s);ctx.lineTo(o.x+(38-i*8)*o.s,o.y-(18+i*28)*o.s);ctx.fill()}}
+    else{ellipse(o.x,o.y-58*o.s,42*o.s,38*o.s,o.hue<.18?'#d98a4b':'#2e7d46');ellipse(o.x-24*o.s,o.y-42*o.s,28*o.s,25*o.s,'#3f9955');ellipse(o.x+24*o.s,o.y-44*o.s,27*o.s,24*o.s,'#256f3e')}}
+  else if(d.k==='animal'){ctx.font='27px serif';ctx.textAlign='center';ctx.fillText(o.kind,o.x,o.y)}
+  else if(d.k==='npc'){ellipse(o.x,o.y+8,20,7,'#0004');ctx.font='34px serif';ctx.textAlign='center';ctx.fillText(o.face,o.x,o.y);ctx.fillStyle='#fff';ctx.font='600 13px system-ui';ctx.fillText(o.name,o.x,o.y-38);
+    if(Math.hypot(o.x-player.x,o.y-player.y)<95){ctx.fillStyle='#fff3cf';ctx.beginPath();ctx.arc(o.x,o.y-58,13,0,6.29);ctx.fill();ctx.fillStyle='#26351f';ctx.font='700 15px system-ui';ctx.fillText('E',o.x,o.y-53)}}
+  else{const bob=Math.abs(Math.sin(player.step))*4;ellipse(player.x,player.y+10,22,8,'#0005');
+    ctx.save();ctx.translate(player.x,player.y-bob);ctx.scale(player.dir,1);
+    ctx.fillStyle='#315c8c';ctx.fillRect(-11,-28,22,30);ctx.fillStyle='#f2c79b';ctx.beginPath();ctx.arc(0,-42,14,0,6.29);ctx.fill();
+    ctx.fillStyle='#e8a33d';ctx.beginPath();ctx.ellipse(0,-54,24,7,0,0,6.29);ctx.fill();ctx.fillRect(-12,-66,24,13);
+    ctx.fillStyle='#7a4a24';ctx.fillRect(-18,-24,9,20);ctx.restore();
+    ctx.fillStyle='#fff';ctx.font='600 13px system-ui';ctx.textAlign='center';ctx.fillText('You',player.x,player.y-78-bob)}}
+ ctx.restore();
+ // day/night tint + vignette
+ const night=Math.max(0,Math.sin((timeOfDay-.62)*Math.PI*2))*.42;
+ if(night>0){ctx.fillStyle=`rgba(10,18,55,${night})`;ctx.fillRect(0,0,W,H)}
+ const vg=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.max(W,H)*.75);vg.addColorStop(0,'#0000');vg.addColorStop(1,'#0006');ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+ if(showMap){const mw=190,mh=136,mx=W-mw-16,my=H-mh-52;ctx.fillStyle='#10251bd9';ctx.strokeStyle='#ffe9a888';ctx.beginPath();ctx.roundRect(mx,my,mw,mh,14);ctx.fill();ctx.stroke();
+  ctx.strokeStyle='#72c2d4';ctx.lineWidth=5;ctx.beginPath();river.forEach((p,i)=>{const x=mx+p.x/WORLD.w*mw,y=my+p.y/WORLD.h*mh;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();
+  landmarks.forEach(l=>{ctx.fillStyle=l.found?'#ffe29a':'#ffffff99';ctx.font='13px serif';ctx.fillText(l.found?'★':'☆',mx+l.x/WORLD.w*mw-5,my+l.y/WORLD.h*mh+4)});
+  ctx.fillStyle='#ffd166';ctx.beginPath();ctx.arc(mx+player.x/WORLD.w*mw,my+player.y/WORLD.h*mh,5,0,6.29);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke()}
+}
+function frame(now){const dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(frame)}
+// Screenshot poses: ?shot=village|lake|summit|river places the traveler for a real render.
+const shot=new URLSearchParams(location.search).get('shot');
+if(shot==='lake'){player.x=3150;player.y=2050;chapter=3;landmarks[1].found=true;coins=75;xp=130}
+if(shot==='summit'){player.x=3650;player.y=560;chapter=3;landmarks.forEach((l,i)=>l.found=i<4);coins=140;xp=190;timeOfDay=.72}
+if(shot==='river'){player.x=1900;player.y=1500;chapter=2;leaves=2;honey=1;coins=30;xp=70}
+quest();toast('Welcome to Tea Mountain Valley — press E near people and glowing bushes.');
+requestAnimationFrame(frame);
+</script></body></html>
