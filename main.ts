@@ -1,12 +1,22 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// Tea Mountain Valley — entrypoint (Node 22, standard library only).
+//
+// The game handed in here is a single-file open world that lives in game/index.html: a
+// 4200x3000 tea valley drawn on canvas with no library and no network request, so a desktop
+// or phone browser can load it offline. You arrive beside the village tea house and roam
+// freely past a winding river, Mirror Lake, pine woods, meadows and five named landmarks,
+// talking to villagers, picking tea leaves and mountain honey, lighting shrine lanterns,
+// and watching the light turn from dawn to night while rabbits, deer and foxes scatter.
+//
+// The story runs in three chapters — Morning Leaves (gather 8 fresh leaves for Old Mei),
+// Honey for the Village (find 3 honey pots for Baker Bo) and Five Wonders (discover the
+// Ancient Pine, Mirror Lake, Windmill Hill, Stone Arch and Summit Bell) — after which the
+// valley stays open for free-roam. Keyboard (WASD/arrows, Shift to run, E to interact,
+// M for the minimap) and touch controls (virtual stick plus a TALK/PICK button) both work.
+//
+// This program copies game/ and screenshots/ from beside this file to /output and writes
+// /output/dossier.json, the summary the judge reads, with the vendored make.fun library.
+// The screenshots in screenshots/ are real renders of the valley (village, lake, summit
+// and river poses); the first by name is the cover.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
@@ -21,6 +31,60 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// ---- Tea Mountain Valley pre-flight: fail loudly before copying anything ----
+// The dossier step further down reports cap violations, but it cannot tell a missing or
+// wrong game page from a good one. This check confirms the valley itself is present:
+// game/index.html exists and carries the game's title, then counts the game files and
+// screenshots about to be handed in, so a local run shows exactly what will ship.
+
+/** How many plain files sit under `dir`, at any depth; 0 when the directory is absent. */
+function countFilesUnder(dir: string): number {
+  if (!existsSync(dir)) return 0;
+  let total = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) total += countFilesUnder(join(dir, entry.name));
+    else if (entry.isFile()) total += 1;
+  }
+  return total;
+}
+
+/** The whole text of a file, read with the descriptor calls already imported above. */
+function readWholeFile(path: string): string {
+  const size = lstatSync(path).size;
+  const buffer = Buffer.alloc(size);
+  const fd = openSync(path, 'r');
+  try {
+    readSync(fd, buffer, 0, size, 0);
+  } finally {
+    closeSync(fd);
+  }
+  return buffer.toString('utf8');
+}
+
+function validateTeaMountainValley(): void {
+  const problems: string[] = [];
+  const indexPath = join(here, 'game', 'index.html');
+  if (!existsSync(indexPath)) {
+    problems.push('game/index.html is missing — the valley page itself is not beside main.ts');
+  } else if (!readWholeFile(indexPath).includes('Tea Mountain Valley')) {
+    problems.push('game/index.html does not mention "Tea Mountain Valley" — is this the right game?');
+  }
+  const gameFiles = countFilesUnder(join(here, 'game'));
+  const screenshots = existsSync(join(here, 'screenshots'))
+    ? readdirSync(join(here, 'screenshots')).filter((name) => /\.(png|jpe?g)$/i.test(name)).length
+    : 0;
+  if (gameFiles === 0) problems.push('game/ holds no files to hand in');
+  if (screenshots === 0) problems.push('screenshots/ holds no PNG or JPEG screenshot (the first by name is the cover)');
+  if (problems.length > 0) {
+    console.error('Tea Mountain Valley: refusing to build the dossier:');
+    for (const problem of problems) console.error(`  - ${problem}`);
+    process.exit(1);
+  }
+  console.log(`Tea Mountain Valley: game/index.html verified, ${gameFiles} game file(s), ${screenshots} screenshot(s).`);
+}
+
+validateTeaMountainValley();
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
